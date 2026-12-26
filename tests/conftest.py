@@ -28,8 +28,8 @@ def mock_win32_system_calls(monkeypatch):
     mock_shell32.Shell_NotifyIconW.return_value = True
 
     # 2. Swap DLL loaders dynamically on windll (silences Pyright and ensures safety)
-    monkeypatch.setattr(ctypes.windll, "user32", mock_user32)
-    monkeypatch.setattr(ctypes.windll, "kernel32", mock_kernel32)
-    monkeypatch.setattr(ctypes.windll, "shell32", mock_shell32)
+    monkeypatch.setattr(ctypes.windll, "user32", mock_user32, raising=False)
+    monkeypatch.setattr(ctypes.windll, "kernel32", mock_kernel32, raising=False)
+    monkeypatch.setattr(ctypes.windll, "shell32", mock_shell32, raising=False)
 
     return ctypes.windll
