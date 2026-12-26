@@ -41,7 +41,7 @@ def _reconfigure_unbuffered(stream):
 
 APP_NAME = "Glaze Autotiler"
 APP_VERSION = "1.0.4"
-LAYOUT_SCRIPT_VERSION = 1
+LAYOUT_SCRIPT_VERSION = 2
 
 
 class AutoTiler:
@@ -101,29 +101,41 @@ class AutoTiler:
                 "import websockets\n\n"
                 "async def dwindle_layout(websocket, cancel_event):\n"
                 '    await websocket.send("sub -e window_managed")\n'
+                '    await websocket.send("sub -e window_unmanaged")\n'
                 '    await websocket.send("sub -e focus_changed")\n'
                 '    await websocket.send("sub -e focused_container_moved")\n'
-                "    last_direction = None\n"
+                '    await websocket.send("query focused")\n'
                 "    while not cancel_event.is_set():\n"
                 "        try:\n"
                 "            response = await asyncio.wait_for(websocket.recv(), timeout=1.0)\n"
-                "            json_response = json.loads(response)\n\n"
-                '            if json_response["messageType"] == "client_response":\n'
-                "                logging.debug(f\"Event subscription: {json_response['success']}\")\n"
-                '            elif json_response["messageType"] == "event_subscription":\n'
-                "                window_data = (\n"
-                "                    json_response['data'].get('managedWindow') or\n"
-                "                    json_response['data'].get('focusedContainer')\n"
+                "            json_response = json.loads(response)\n"
+                "\n"
+                "            # Events only signal that something changed. The sizes they carry\n"
+                "            # can be stale, so ask GlazeWM for the current focused container.\n"
+                '            if json_response["messageType"] == "event_subscription":\n'
+                '                await websocket.send("query focused")\n'
+                "                continue\n"
+                "\n"
+                '            if not json_response.get("success"):\n'
+                '                logging.debug(f"Command failed: {json_response}")\n'
+                "                continue\n"
+                '            if json_response.get("clientMessage") != "query focused":\n'
+                "                continue\n"
+                "\n"
+                '            container = json_response["data"]["focused"]\n'
+                "            # GlazeWM ignores direction changes on floating, minimized, and\n"
+                "            # fullscreen windows.\n"
+                '            if container["type"] == "window" and container["state"]["type"] != "tiling":\n'
+                "                continue\n"
+                "\n"
+                '            width, height = container["width"], container["height"]\n'
+                "            if width != height:\n"
+                '                direction = "horizontal" if width > height else "vertical"\n'
+                "                # Do not cache the last direction: GlazeWM tracks it per\n"
+                "                # container, and ignores this command if it already matches.\n"
+                "                await websocket.send(\n"
+                "                    f\"c --id {container['id']} set-tiling-direction {direction}\"\n"
                 "                )\n"
-                "                if not window_data:\n"
-                "                    continue\n\n"
-                "                width = window_data.get('width')\n"
-                "                height = window_data.get('height')\n\n"
-                "                if width is not None and height is not None and width != height:\n"
-                "                    direction = 'horizontal' if width > height else 'vertical'\n"
-                "                    if direction != last_direction:\n"
-                "                        await websocket.send(f'c set-tiling-direction {direction}')\n"
-                "                        last_direction = direction\n"
                 "        except asyncio.TimeoutError:\n"
                 "            continue\n"
                 "        except asyncio.CancelledError:\n"
